@@ -1,0 +1,156 @@
+<!DOCTYPE html>  
+<html lang="ru">  
+<head>  
+<meta charset="UTF-8">  
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">  
+<title>Рисуем льва</title>  
+<style>  
+  :root{--anim:#E8A33D;--princess:#9B7BD6}  
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}  
+  html,body{margin:0;height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;background:#FBF6EE;color:#3A322B}  
+  #app{display:flex;flex-direction:column;height:100vh}  
+  header{padding:14px 18px 6px;display:flex;align-items:center;gap:12px}  
+  .step-pill{background:var(--anim);color:#fff;border-radius:999px;padding:6px 14px;font-size:15px;font-weight:600;white-space:nowrap}  
+  .step-name{flex:1;font-size:16px;font-weight:600}  
+  #stage{flex:1;position:relative;touch-action:none}  
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}  
+  #zone-tip{position:absolute;left:14px;bottom:12px;font-size:14px;color:#6B6258;background:rgba(251,246,238,.85);padding:6px 12px;border-radius:12px;max-width:80%}  
+  footer{padding:10px 18px 18px;display:flex;gap:10px}  
+  button{flex:1;border:none;border-radius:22px;padding:16px 0;font-size:17px;font-weight:700;cursor:pointer;-webkit-user-select:none;user-select:none}  
+  #btn-back{background:#E7DFD3;color:#3A322B}  
+  #btn-repeat{background:#E7DFD3;color:#3A322B}  
+  #btn-next{background:var(--anim);color:#fff}  
+  #btn-next:disabled{background:#D8CEBD;color:#8A8174;cursor:default}  
+  #msg{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);background:rgba(58,50,43,.82);color:#fff;font-size:16px;font-weight:600;padding:14px 22px;border-radius:18px;text-align:center;max-width:82%;line-height:1.35;pointer-events:none;opacity:0;transition:opacity .25s}  
+  #msg.show{opacity:1}  
+</style>  
+</head>  
+<body>  
+<div id="app">  
+  <header>  
+    <span class="step-pill" id="stepNo">1 / 10</span>  
+    <span class="step-name" id="stepName">Рисуем голову</span>  
+  </header>  
+  <div id="stage">  
+    <canvas id="cv"></canvas>  
+    <div id="zone-tip"></div>  
+    <div id="msg"></div>  
+  </div>  
+  <footer>  
+    <button id="btn-back">Назад</button>  
+    <button id="btn-repeat">Повтори</button>  
+    <button id="btn-next" id="btn-next" disabled>Дальше</button>  
+  </footer>  
+</div>  
+<script>  
+const STEPS = [  
+  {t:'shape', name:'Круг — голова',  ax:0.50,ay:0.40, rx:0.18,ry:0.20, msg:'Поставь палец в центр и растяни круг — это голова'},  
+  {t:'shape', name:'Овал — туловище', ax:0.50,ay:0.66, rx:0.24,ry:0.17, msg:'Большой овал под головой — туловище'},  
+  {t:'detail',name:'Два уха',      ax:0.36,ay:0.28, rx:0.06,ry:0.08, msg:'Маленький круг слева — левое ухо', need2:true},  
+  {t:'detail',name:'Ещё одно ухо',  ax:0.64,ay:0.28, rx:0.06,ry:0.08, msg:'Теперь справа — правое ухо'},  
+  {t:'detail',name:'Глаз',         ax:0.42,ay:0.38, rx:0.05,ry:0.06, msg:'Круг в левой части головы — глаз'},  
+  {t:'detail',name:'Нос',          ax:0.58,ay:0.46, rx:0.06,ry:0.05, msg:'Овал чуть правее центра — нос'},  
+  {t:'contour',name:'Грива',      points:[[0.30,0.20],[0.50,0.10],[0.70,0.20]], msg:'Веди линию по дуге сверху — это грива'},  
+  {t:'color', name:'Закрась гриву',fill:'#D98C2B', target:'mane', msg:'Выбери оранжевый и закрась гриву'},  
+  {t:'color', name:'Закрась тело', fill:'#F2C77A', target:'body', msg:'Теперь жёлтым — туловище и голову'},  
+  {t:'ask',   name:'Кто это?',     msg:'Посмотри, кто получился! Это лев. Скажи вслух: лев!'}  
+];  
+  
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');  
+let W=0,H=0, step=0, drawing=false, ok=false, lastP=null;  
+const DPR = window.devicePixelRatio||1;  
+  
+function resize(){ W=window.innerWidth; H=window.innerHeight-120;  
+  cv.width=W*DPR; cv.height=H*DPR; cv.style.width=W+'px'; cv.style.height=H+'px';  
+  ctx.setTransform(DPR,0,0,DPR,0,0); draw(); }  
+window.addEventListener('resize',resize);  
+  
+function px(x){return x*W}  
+function py(y){return y*H}  
+  
+// Контур-подсказка: бледный пунктир  
+function drawGuide(s){  
+  ctx.save(); ctx.setLineDash([10,8]); ctx.globalAlpha=0.42; ctx.strokeStyle='#8A7A5F';  
+  ctx.lineWidth=7; ctx.lineCap='round'; ctx.lineJoin='round';  
+  if(s.t==='shape'||s.t==='detail'){ ctx.beginPath(); ctx.ellipse(px(s.ax),py(s.ay),px(s.rx),py(s.ry),0,0,Math.PI*2); ctx.stroke(); }  
+  if(s.t==='contour'){ ctx.beginPath(); ctx.moveTo(px(s.points[0][0]),py(s.points[0][1]));  
+    for(let i=1;i<s.points.length;i++) ctx.lineTo(px(s.points[i][0]),py(s.points[i][1])); ctx.stroke(); }  
+  if(s.t==='color'){ ctx.globalAlpha=0.28; ctx.fillStyle=s.fill;  
+    if(s.target==='mane'){ ctx.beginPath(); ctx.ellipse(px(0.50),py(0.20),px(0.26),py(0.13),0,0,Math.PI*2); ctx.fill(); }  
+    else { ctx.beginPath(); ctx.ellipse(px(0.50),py(0.52),px(0.26),py(0.20),0,0,Math.PI*2); ctx.fill(); } }  
+  ctx.restore();  
+}  
+  
+// Что ребёнок нарисовал (для цвета — заливка зоны)  
+function drawProgress(){  
+  ctx.save(); ctx.globalAlpha=0.9;  
+  // формы и детали — просто показываем попадание (галочка рисуется отдельно)  
+  if(STEPS[step].t==='color'){  
+    ctx.fillStyle=STEPS[step].fill;  
+    if(STEPS[step].target==='mane'){ ctx.beginPath(); ctx.ellipse(px(0.50),py(0.20),px(0.24),py(0.12),0,0,Math.PI*2); ctx.fill(); }  
+    else { ctx.beginPath(); ctx.ellipse(px(0.50),py(0.52),px(0.24),py(0.18),0,0,Math.PI*2); ctx.fill(); }  
+  }  
+  ctx.restore();  
+}  
+  
+function draw(){  
+  ctx.clearRect(0,0,W,H);  
+  drawProgress();  
+  if(!ok) drawGuide(STEPS[step]);  
+  if(ok){ // галочка  
+    ctx.save(); ctx.strokeStyle='#3FA34D'; ctx.lineWidth=9; ctx.lineCap='round';  
+    ctx.beginPath(); ctx.moveTo(px(0.42),py(0.50)); ctx.lineTo(px(0.48),py(0.56)); ctx.lineTo(px(0.62),py(0.42)); ctx.stroke(); ctx.restore();  
+  }  
+  document.getElementById('stepNo').textContent=(step+1)+' / '+STEPS.length;  
+  document.getElementById('stepName').textContent=STEPS[step].name;  
+  document.getElementById('zone-tip').textContent = ok ? 'Готово! Жми «Дальше»' : STEPS[step].msg;  
+}  
+  
+function isInside(x,y,s){  
+  const dx=Math.abs(x-px(s.ax)), dy=Math.abs(y-py(s.ay));  
+  return dx<=px(s.rx)*1.4 && dy<=py(s.ry)*1.4;   // допуск ~15% — не жёстко  
+}  
+  
+function speak(txt){  
+  if('speechSynthesis' in window){  
+    speechSynthesis.cancel();  
+    const u=new SpeechSynthesisUtterance(txt);  
+    u.lang='ru-RU'; u.rate=0.96; u.pitch=1.05; u.volume=1;  
+    speechSynthesis.speak(u);  
+  }  
+}  
+function showMsg(txt){ const m=document.getElementById('msg'); m.textContent=txt; m.classList.add('show');  
+  setTimeout(()=>m.classList.remove('show'),2600); }  
+  
+function tryStep(x,y){  
+  const s=STEPS[step];  
+  if(s.t==='shape'||s.t==='detail'){ if(isInside(x,y,s)){ ok=true; } else showMsg('Попробуй ещё раз — веди медленнее'); }  
+  else if(s.t==='contour'){ // упрощённо: достаточно попасть в зону гривы  
+    if(isInside(x,y,{ax:0.50,ay:0.20,rx:0.26,ry:0.13})){ ok=true; } else showMsg('Веди по дуге сверху — от левого уха к правому');  
+  }  
+  else if(s.t==='color'){ ok=true; } // цвет засчитываем по тапу в зону (см. touchstart)  
+  else if(s.t==='ask'){ ok=true; }  
+  draw();  
+  document.getElementById('btn-next').disabled=!ok;  
+  if(ok){ speak(s.t==='ask' ? 'Получился лев! Скажи: лев!' : 'Получилось! Жми «Дальше»'); }  
+}  
+  
+cv.addEventListener('pointerdown', e=>{ const r=cv.getBoundingClientRect();  
+  const x=e.clientX-r.left, y=e.clientY-r.top; const s=STEPS[step];  
+  if(s.t==='color'){ if(isInside(x,y,{ax:0.50,ay:(s.target==='mane'?0.20:0.52),rx:0.26,ry:0.14})){ ok=true; draw(); document.getElementById('btn-next').disabled=false; speak('Отлично, закрасил!'); } else showMsg('Попробуй попасть в бледную зону'); }  
+  else { drawing=true; lastP={x,y}; tryStep(x,y); } });  
+cv.addEventListener('pointermove', e=>{ if(!drawing) return; const r=cv.getBoundingClientRect();  
+  const x=e.clientX-r.left, y=e.clientY-r.top; lastP={x,y}; });  
+cv.addEventListener('pointerup', ()=>drawing=false);  
+  
+document.getElementById('btn-repeat').onclick=()=>{ ok=false; draw(); document.getElementById('btn-next').disabled=true; speak(STEPS[step].msg); };  
+document.getElementById('btn-next').onclick=()=>{ if(!ok) return; step++; ok=false;  
+  if(step>=STEPS.length){ step=0; showMsg('Лев готов! Начни новый рисунок — нажми Повтори'); }  
+  draw(); speak(STEPS[step].msg); };  
+document.getElementById('btn-back').onclick=()=>{ if(step>0){ step--; ok=false; draw(); speak(STEPS[step].msg); } };  
+  
+resize();  
+speak('Привет! Рисуем льва. Слушай и повторяй за мной. Первый шаг — круг, голова.');  
+</script>  
+</body>  
+</html>  
